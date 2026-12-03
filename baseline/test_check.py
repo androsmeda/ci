@@ -85,7 +85,9 @@ class Repo(unittest.TestCase):
         self.write("bad.json", '{\n  "a": 1,\n}\n')
         self.write("tsconfig.json", '{\n  // comment\n  "a": 1,\n}\n')
         self.write(".vscode/settings.json", '{ /* c */ "a": 1 }\n')
-        self.assertEqual(self.findings(["syntax"]), [("bad.json", 2, "syntax")])  # the trailing comma's line
+        found = self.findings(["syntax"])
+        self.assertEqual([(r, k) for r, _, k in found], [("bad.json", "syntax")])
+        self.assertIn(found[0][1], (2, 3))   # Python 3.14 names the comma's line, 3.12 the brace's
 
     def test_toml(self):
         self.write("ok.toml", 'a = 1\n[t]\nb = "x"\n')
