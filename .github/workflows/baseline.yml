@@ -1,0 +1,45 @@
+# The shared CI baseline. A repo calls it from its own .github/workflows/ci.yml (see templates/ci.yml).
+# The checkout is the calling repo; the checks come from the action at the root of androsmeda/ci.
+name: baseline
+
+on:
+  workflow_call:
+    inputs:
+      test-command:
+        description: The repo's own test command, run from the repo root. Empty means the repo has no tests.
+        type: string
+        default: ""
+      checks:
+        description: Comma-separated baseline checks (secrets, syntax, docs)
+        type: string
+        default: secrets,syntax,docs
+      python-version:
+        description: Python for the checks and the tests
+        type: string
+        default: "3.12"
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Baseline checks
+        uses: androsmeda/ci@main
+        with:
+          checks: ${{ inputs.checks }}
+      - name: Tests
+        # Runs even when the checks found something, so one run reports both.
+        if: ${{ !cancelled() && inputs.test-command != '' }}
+        shell: bash
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: eval "$TEST_COMMAND"

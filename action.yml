@@ -1,0 +1,15 @@
+name: androsmeda baseline checks
+description: Secret scan, syntax checks and docs check for the checked-out repo (baseline/check.py)
+inputs:
+  checks:
+    description: Comma-separated checks to run (secrets, syntax, docs)
+    required: false
+    default: secrets,syntax,docs
+runs:
+  using: composite
+  steps:
+    - name: Baseline checks
+      shell: bash
+      env:
+        CHECKS: ${{ inputs.checks }}
+      run: python3 -B -I "$GITHUB_ACTION_PATH/baseline/check.py" --root "$GITHUB_WORKSPACE" --checks "$CHECKS"

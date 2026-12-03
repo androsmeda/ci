@@ -1,0 +1,18 @@
+# CI for this repo. The tests step runs the branch's own check.py; the baseline step uses the copy on main.
+name: self-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    uses: ./.github/workflows/baseline.yml
+    with:
+      test-command: >-
+        python3 -B -I -m unittest discover -s baseline -p "test_*.py" -v &&
+        python3 -B -I baseline/check.py --root .
