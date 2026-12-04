@@ -6,7 +6,7 @@ The shared CI baseline for the androsmeda repos. Every repo runs the same checks
 
 `baseline/check.py` looks at every file git tracks. It uses only the Python standard library.
 
-- `secrets`: strings shaped like API keys, tokens and private keys. These are the same patterns the owner's `git_guard` commit hook uses. A finding gives the file, line and kind of secret, never the value.
+- `secrets`: strings shaped like API keys, tokens and private keys. A finding gives the file, line and kind of secret, never the value.
 - `syntax`: Python files compile, JSON and TOML files parse, and shell scripts pass `bash -n`. JSON files that allow comments (`tsconfig`, `jsconfig`, `.vscode/`, `.devcontainer/`) are skipped.
 - `docs`: Markdown links to files that don't exist, and "until / by / before / expires / due <date>" promises whose date has passed. Any `archive/` folder, `audits/`, `BACKLOG.md`, `CHANGELOG.md` and dated records are history and are skipped.
 
@@ -26,12 +26,12 @@ Copy `templates/ci.yml` to `.github/workflows/ci.yml` in the repo and set `test-
 Leave it empty if the repo has no tests. Before opening the PR, run the checks locally:
 
 ```
-python -B -I D:/dev/ci/baseline/check.py --root D:/dev/<repo>
+python -B -I path/to/ci/baseline/check.py --root path/to/<repo>
 ```
 
 ## How the sharing works
 
-This repo is private. Its Actions access setting is "accessible from repositories owned by the user" (`access_level: user`), so the owner's other private repos can call `.github/workflows/baseline.yml` and the action in `action.yml`. Repos call `@main`, so a fix here reaches every repo on its next run.
+This repo is public, so every repo, public or private, can call `.github/workflows/baseline.yml` and the action in `action.yml`. (A private repo's workflows can only be called from other private repos.) Repos call `@main`, so a fix here reaches every repo on its next run.
 
 A workflow called from another repo can't read this repo's files; it only has the calling repo's checkout. That's why the check script ships inside the action, which GitHub downloads for the run.
 
