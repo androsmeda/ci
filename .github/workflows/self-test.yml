@@ -16,3 +16,21 @@ jobs:
       test-command: >-
         python3 -B -I -m unittest discover -s baseline -p "test_*.py" -v &&
         python3 -B -I baseline/check.py --root .
+
+  # Runs this branch's own action.yml, so a broken action fails its pull request instead of every repo
+  # (the baseline job above, like every caller, uses the copy on main).
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: ./
+        with:
+          base: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          approved: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci-allow-ok') }}
