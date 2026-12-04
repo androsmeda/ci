@@ -13,8 +13,14 @@ a summary on stderr. Exit 0 = clean, 1 = findings, 2 = could not run (not a git 
            <date>" promises whose date has passed. History is exempt: any archive/ folder, audits/,
            BACKLOG.md, CHANGELOG.md and dated records (name ends in _YYYY-MM-DD.md or -YYYY-MM-DD.md).
 
-Silence one line on purpose with `ci: ok` on that line (`# ci: ok`, `<!-- ci: ok -->`; `docs-check: ok` works
-too). Skip whole files with glob patterns in `.ci-allow` at the repo root, one per line (# starts a comment).
+Silence one line on purpose with `ci: ok` on that line (`# ci: ok`, `<!-- ci: ok -->`; for docs findings only,
+`docs-check: ok` works too). Skip whole files with glob patterns in `.ci-allow` at the repo root, one per line
+(# starts a comment).
+
+  --base REF  (pull requests) also fail on every `ci: ok` mark and `.ci-allow` entry the change adds since REF,
+           so a session cannot quietly exempt a real secret and merge. The owner approves one by putting the
+           label ci-allow-ok on the pull request; the workflow then passes --approved and they become notes.
+
 In GitHub Actions each finding is also printed as an ::error annotation, so it shows on the pull request.
 Test: python3 -B -I -m unittest discover -s baseline -p "test_*.py" -v
 """
@@ -31,7 +37,9 @@ import tomllib
 import urllib.parse
 
 CHECKS = ("secrets", "syntax", "docs")
-OK_MARKS = ("ci: ok", "docs-check: ok")
+OK_MARK = "ci: ok"                           # silences any finding on its line
+OK_MARKS = (OK_MARK, "docs-check: ok")       # docs findings also accept the docs-check marker
+APPROVE_LABEL = "ci-allow-ok"
 MAX_BYTES = 2 * 1024 * 1024
 
 SECRET_PATTERNS = [
@@ -107,7 +115,7 @@ def marked_ok(line):
 
 def check_secrets(rel, text):
     for n, line in enumerate(text.splitlines(), 1):
-        if marked_ok(line):
+        if OK_MARK in line:
             continue
         for name, pat in SECRET_PATTERNS:
             if pat.search(line):
@@ -243,6 +251,37 @@ def check_docs(root, rel, text, today, local_only=(), submodules=()):
                     m.group(1).lower(), m.group(2))
 
 
+# ---------------------------------------------------------------- new exemptions (pull requests)
+
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def new_exemptions(root, base):
+    """`ci: ok` marks and `.ci-allow` entries added since `base`, as (path, line, rule, message)."""
+    p = git(root, "diff", "--no-color", "--no-ext-diff", "--unified=0", "--no-renames", base, "HEAD", "--")
+    if p.returncode != 0:
+        raise RuntimeError("git diff against %s failed: %s" % (base, p.stderr.strip()))
+    found, rel, n = [], None, 0
+    for line in p.stdout.splitlines():
+        if line.startswith("+++ "):
+            rel = line[6:] if line.startswith("+++ b/") else None   # None: the file was deleted
+            continue
+        m = HUNK.match(line)
+        if m:
+            n = int(m.group(1))
+            continue
+        if rel is None or not line.startswith("+"):
+            continue
+        added = line[1:]
+        if rel == ".ci-allow" and added.strip() and not added.lstrip().startswith("#"):
+            found.append((rel, n, "new-exemption", "adds a .ci-allow entry, which skips whole files"))
+        elif OK_MARK in added:
+            found.append((rel, n, "new-exemption", "adds a 'ci: ok' mark, which silences this line"))
+        n += 1
+    hint = " (the owner approves it with the label %s on the pull request, then closes and reopens it)" % APPROVE_LABEL
+    return [(r, k, rule, msg + hint) for r, k, rule, msg in found]
+
+
 # ---------------------------------------------------------------- main
 
 def run(root, checks, today):
@@ -277,6 +316,9 @@ def main(argv=None):
     ap.add_argument("--root", default=".")
     ap.add_argument("--checks", default=",".join(CHECKS), help="comma-separated: " + ", ".join(CHECKS))
     ap.add_argument("--today", help="override today's date, YYYY-MM-DD (tests)")
+    ap.add_argument("--base", help="pull requests: also fail on exemptions added since this commit")
+    ap.add_argument("--approved", action="store_true",
+                    help="the owner approved this pull request's new exemptions: report them as notes")
     a = ap.parse_args(argv)
     checks = [c.strip() for c in a.checks.split(",") if c.strip()]
     bad = [c for c in checks if c not in CHECKS]
@@ -287,6 +329,13 @@ def main(argv=None):
     root = os.path.abspath(a.root)
     try:
         findings, checked, notes = run(root, checks, today)
+        if a.base:
+            exempt = new_exemptions(root, a.base)
+            if a.approved:
+                notes += ["approved by label %s: %s:%d: %s" % (APPROVE_LABEL, r, k, m.split(" (")[0])
+                          for r, k, _, m in exempt]
+            else:
+                findings += exempt
     except RuntimeError as e:
         print(str(e), file=sys.stderr)
         return 2

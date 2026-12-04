@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 2    # a pull request's merge commit plus its first parent, the base branch
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ inputs.python-version }}
@@ -36,6 +37,10 @@ jobs:
         uses: androsmeda/ci@main
         with:
           checks: ${{ inputs.checks }}
+          # On a pull request, new 'ci: ok' marks and .ci-allow entries fail unless the PR has the label
+          # ci-allow-ok. Labels are read from the event, so after adding it, close and reopen the PR.
+          base: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          approved: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci-allow-ok') }}
       - name: Tests
         # Runs even when the checks found something, so one run reports both.
         if: ${{ !cancelled() && inputs.test-command != '' }}

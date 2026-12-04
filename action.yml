@@ -5,6 +5,14 @@ inputs:
     description: Comma-separated checks to run (secrets, syntax, docs)
     required: false
     default: secrets,syntax,docs
+  base:
+    description: Pull requests only, the commit to compare with; exemptions ('ci: ok', .ci-allow) added since it fail
+    required: false
+    default: ""
+  approved:
+    description: "'true' when the owner approved this pull request's new exemptions (label ci-allow-ok)"
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -12,4 +20,10 @@ runs:
       shell: bash
       env:
         CHECKS: ${{ inputs.checks }}
-      run: python3 -B -I "$GITHUB_ACTION_PATH/baseline/check.py" --root "$GITHUB_WORKSPACE" --checks "$CHECKS"
+        BASE: ${{ inputs.base }}
+        APPROVED: ${{ inputs.approved }}
+      run: |
+        args=(--root "$GITHUB_WORKSPACE" --checks "$CHECKS")
+        [ -n "$BASE" ] && args+=(--base "$BASE")
+        [ "$APPROVED" = "true" ] && args+=(--approved)
+        python3 -B -I "$GITHUB_ACTION_PATH/baseline/check.py" "${args[@]}"

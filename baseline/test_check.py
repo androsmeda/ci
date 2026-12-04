@@ -128,6 +128,58 @@ class Repo(unittest.TestCase):
             self.assertTrue(ck.is_history(rel), rel)
         self.assertFalse(ck.is_history("README.md"))
 
+    def test_docs_marker_does_not_silence_secrets(self):
+        self.write("a.py", 'KEY = "%s"  # docs-check: ok\n' % FAKE_ANTHROPIC)
+        self.assertEqual(self.findings(["secrets"]), [("a.py", 1, "secret")])
+
+    # new exemptions (pull requests)
+    def commit(self):
+        subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "commit", "-q", "-m", "x"], check=True)
+        return subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def test_only_added_exemptions_are_flagged(self):
+        self.write("old.py", "x = 1  # ci: ok\n")
+        self.write(".ci-allow", "# fixtures\nold/\n")
+        base = self.commit()
+        self.write("old.py", "x = 1  # ci: ok\ny = 2\nz = 3  # ci: ok (new)\n")
+        self.write("new.md", "text <!-- ci: ok -->\n")
+        self.write(".ci-allow", "# fixtures\nold/\n# another comment\n\nnew/\n")
+        self.commit()
+        found = [(r, n, k) for r, n, k, _ in ck.new_exemptions(self.root, base)]
+        self.assertEqual(sorted(found), [(".ci-allow", 5, "new-exemption"), ("new.md", 1, "new-exemption"),
+                                         ("old.py", 3, "new-exemption")])
+
+    def test_deleted_lines_and_files_are_not_flagged(self):
+        self.write("a.py", "x = 1  # ci: ok\n")
+        self.write("b.py", "y = 2  # ci: ok\n")
+        base = self.commit()
+        self.write("a.py", "x = 1\n")
+        subprocess.run(["git", "-C", self.root, "rm", "-q", "b.py"], check=True)
+        self.commit()
+        self.assertEqual(ck.new_exemptions(self.root, base), [])
+
+    def test_main_fails_on_new_exemption_unless_approved(self):
+        self.write("ok.py", "x = 1\n")
+        base = self.commit()
+        self.write("ok.py", 'KEY = "%s"  # ci: ok\n' % FAKE_ANTHROPIC)
+        self.commit()
+        args = ["--root", self.root, "--today", TODAY, "--base", base]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(ck.main(args), 1)
+        self.assertIn("ok.py:1: new-exemption:", out.getvalue())
+        self.assertIn(ck.APPROVE_LABEL, out.getvalue())
+        self.assertNotIn(FAKE_ANTHROPIC, out.getvalue() + err.getvalue())
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(ck.main(args + ["--approved"]), 0)
+        self.assertIn("approved by label", err.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ck.main(["--root", self.root, "--today", TODAY]), 0)   # no --base: old behaviour
+            self.assertEqual(ck.main(args[:-1] + ["no-such-ref"]), 2)
+
     # main
     def test_main_exit_codes_and_annotations(self):
         self.write("ok.py", "x = 1\n")
