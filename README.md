@@ -12,7 +12,13 @@ The shared CI baseline for the androsmeda repos. Every repo runs the same checks
 
 After the checks, the workflow runs the repo's own test command if it has one.
 
-To silence one line on purpose, put `ci: ok` on it (`# ci: ok`, `<!-- ci: ok -->`). To skip whole files, list glob patterns in `.ci-allow` at the repo root, one per line.
+To silence one line on purpose, put `ci: ok` on it (`# ci: ok`, `<!-- ci: ok -->`). To skip whole files, list glob patterns in `.ci-allow` at the repo root, one per line. `docs-check: ok` silences docs findings only, never the secret scan.
+
+### New exemptions need the owner
+
+On a pull request, the check also fails for every `ci: ok` mark and every `.ci-allow` entry the pull request adds. Without this, a session could mark a real key as a fake, get a green check and merge it. Marks and entries that are already on the base branch don't count.
+
+To approve, the owner adds the label `ci-allow-ok` to the pull request, then closes and reopens it. The re-run button won't work, because it reuses the labels from the original run. With the label, the new exemptions are listed as notes in the log and the check passes.
 
 ## Adding it to a repo
 
