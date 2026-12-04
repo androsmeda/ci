@@ -6,7 +6,7 @@ inputs:
     required: false
     default: secrets,syntax,docs
   base:
-    description: Pull requests only, the commit to compare with; exemptions ('ci: ok', .ci-allow) added since it fail
+    description: "Pull requests only: the commit to compare with. exemption marks and .ci-allow entries added since it fail"
     required: false
     default: ""
   approved:
