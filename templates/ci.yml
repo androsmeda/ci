@@ -1,11 +1,11 @@
-# Copy to .github/workflows/ci.yml in a repo. Runs the shared baseline (androsmeda/ci) on every pull request
-# and on pushes to the main branches. Set test-command to the repo's own tests, or leave it empty.
+# Copy to .github/workflows/ci.yml in a repo. Runs the shared baseline (androsmeda/ci) on every pull request.
+# There is no push trigger: changes reach the main branches only through a pull request, which this run
+# already checked, so a second run on the merge would only spend Actions minutes.
+# Set test-command to the repo's own tests, or leave it empty.
 name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main, master, dev]
 
 permissions:
   contents: read
@@ -15,3 +15,5 @@ jobs:
     uses: androsmeda/ci/.github/workflows/baseline.yml@main
     with:
       test-command: ""
+      # Optional: run on a self-hosted runner instead of GitHub's (JSON, default '"ubuntu-latest"').
+      # runs-on: '["self-hosted","linux"]'

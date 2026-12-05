@@ -17,13 +17,19 @@ on:
         description: Python for the checks and the tests
         type: string
         default: "3.12"
+      runs-on:
+        description: >-
+          The runner as JSON: a label string or a list of labels. The default is GitHub's hosted runner;
+          pass '["self-hosted","linux"]' or similar to use a self-hosted runner.
+        type: string
+        default: '"ubuntu-latest"'
 
 permissions:
   contents: read
 
 jobs:
   baseline:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5

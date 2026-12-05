@@ -29,7 +29,18 @@ Copy `templates/ci.yml` to `.github/workflows/ci.yml` in the repo and set `test-
       test-command: python -B -m unittest discover -s tests
 ```
 
-Leave it empty if the repo has no tests. Before opening the PR, run the checks locally:
+Leave it empty if the repo has no tests.
+
+The template runs on pull requests only. Changes reach the main branches through a pull request, so a run on the push after the merge would check the same code again and spend Actions minutes.
+
+To use a self-hosted runner, set `runs-on` to the runner's labels as JSON. The default is `'"ubuntu-latest"'`:
+
+```yaml
+    with:
+      runs-on: '["self-hosted","linux"]'
+```
+
+Before opening the PR, run the checks locally:
 
 ```
 python -B -I path/to/ci/baseline/check.py --root path/to/<repo>
