@@ -70,6 +70,18 @@ class Repo(unittest.TestCase):
             f.write(FAKE_ANTHROPIC)
         self.assertEqual(self.findings(), [])
 
+    def test_new_token_patterns(self):
+        fakes = {
+            "glpat": "glpat" + "-" + "a1" * 12,
+            "npm": "npm" + "_" + "A1b2" * 9,
+            "stripe": "sk" + "_live_" + "a1B2" * 7,
+            "rk": "rk" + "_live_" + "a1B2" * 7,
+            "jwt": "ey" + "Jhbgci" + "Oiabc" + "." + "ey" + "Jzdwii" + "Oiabc" + "." + "sig" + "nature" + "12",
+        }
+        for name, fake in fakes.items():
+            self.write(name + ".txt", "value " + fake + "\n")
+        self.assertEqual(sorted(r for r, _, _ in self.findings(["secrets"])), sorted(n + ".txt" for n in fakes))
+
     def test_binary_file_skipped(self):
         self.write("img.bin", b"\x00\x01" + FAKE_ANTHROPIC.encode(), mode="wb")
         self.assertEqual(self.findings(), [])
