@@ -75,6 +75,12 @@ class Repo(unittest.TestCase):
         self.assertEqual(self.findings(), [])
 
     # syntax
+    def test_shell_dash_filename(self):
+        if not ck.find_bash():
+            self.skipTest("no bash here")
+        self.write("-x.sh", "#!/bin/bash\nif true; then\n")
+        self.assertEqual([(r, k) for r, _, k in self.findings(["syntax"])], [("-x.sh", "syntax")])
+
     def test_python_syntax(self):
         self.write("good.py", "def f():\n    return 1\n")
         self.write("bad.py", "def f(:\n    pass\n")

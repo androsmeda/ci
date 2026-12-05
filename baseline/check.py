@@ -168,7 +168,7 @@ def check_syntax(root, rel, data, bash):
             m = re.search(r"line (\d+)", str(e))
             yield getattr(e, "lineno", None) or (int(m.group(1)) if m else 1), "syntax", "TOML: %s" % str(e).split(" (at")[0]
     elif lower.endswith(SHELL_EXT) and bash:
-        p = subprocess.run([bash, "-n", rel], cwd=root, capture_output=True, text=True, encoding="utf-8",
+        p = subprocess.run([bash, "-n", "--", rel], cwd=root, capture_output=True, text=True, encoding="utf-8",
                            errors="replace")
         if p.returncode != 0:
             msg = p.stderr.strip().splitlines()[-1] if p.stderr.strip() else "bash -n failed"
