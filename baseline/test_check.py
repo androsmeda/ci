@@ -36,7 +36,7 @@ class Repo(unittest.TestCase):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8", "newline": "\n"})) as f:
             f.write(content)
-        subprocess.run(["git", "-C", self.root, "add", "-f", rel], check=True)
+        subprocess.run(["git", "-C", self.root, "add", "-f", "--", rel], check=True)
 
     def findings(self, checks=ck.CHECKS):
         found, _, _ = ck.run(self.root, list(checks), datetime.date.fromisoformat(TODAY))
@@ -82,9 +82,14 @@ class Repo(unittest.TestCase):
             self.write(name + ".txt", "value " + fake + "\n")
         self.assertEqual(sorted(r for r, _, _ in self.findings(["secrets"])), sorted(n + ".txt" for n in fakes))
 
-    def test_binary_file_skipped(self):
-        self.write("img.bin", b"\x00\x01" + FAKE_ANTHROPIC.encode(), mode="wb")
-        self.assertEqual(self.findings(), [])
+    def test_binary_file_still_secret_scanned(self):
+        self.write("img.bin", b"\x00\x01\nkey " + FAKE_ANTHROPIC.encode() + b"\n", mode="wb")
+        self.assertEqual(self.findings(), [("img.bin", 2, "secret")])
+
+    def test_large_file_still_secret_scanned(self):
+        self.write("big.txt", b"x" * (3 * 1024 * 1024) + b"\nkey " + FAKE_ANTHROPIC.encode() + b"\n", mode="wb")
+        self.write("bigbin.dat", b"\x00" + b"y\n" * (1500 * 1024) + FAKE_ANTHROPIC.encode(), mode="wb")
+        self.assertEqual(sorted(self.findings()), [("big.txt", 2, "secret"), ("bigbin.dat", 1500 * 1024 + 1, "secret")])
 
     # syntax
     def test_shell_dash_filename(self):

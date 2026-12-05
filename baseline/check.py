@@ -111,14 +111,36 @@ def read_bytes(path):
     return None if b"\0" in data[:8192] else data
 
 
+def scan_raw_secrets(path):
+    """Secret scan for files read_bytes() skips (large or binary): chunked, decoded with errors=replace.
+    A partial line at a chunk end carries its last 4 KB into the next chunk."""
+    findings, n, carry = [], 1, b""
+    try:
+        with open(path, "rb") as f:
+            while True:
+                chunk = f.read(1024 * 1024)
+                lines = (carry + chunk).split(b"\n")
+                if chunk:
+                    carry = lines.pop()[-4096:]
+                else:
+                    carry = b""
+                for line in lines:
+                    findings += list(check_secrets("", line.decode("utf-8", errors="replace"), n))
+                    n += 1
+                if not chunk:
+                    return findings
+    except OSError:
+        return findings
+
+
 def marked_ok(line):
     return any(m in line for m in OK_MARKS)
 
 
 # ---------------------------------------------------------------- secrets
 
-def check_secrets(rel, text):
-    for n, line in enumerate(text.splitlines(), 1):
+def check_secrets(rel, text, start=1):
+    for n, line in enumerate(text.splitlines(), start):
         if OK_MARK in line:
             continue
         for name, pat in SECRET_PATTERNS:
@@ -300,6 +322,8 @@ def run(root, checks, today):
             continue
         data = read_bytes(os.path.join(root, rel))
         if data is None:
+            if "secrets" in checks:
+                findings += [(rel,) + f for f in scan_raw_secrets(os.path.join(root, rel))]
             continue
         checked += 1
         text = data.decode("utf-8", errors="replace")
