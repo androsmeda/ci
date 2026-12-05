@@ -36,7 +36,7 @@ class Repo(unittest.TestCase):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8", "newline": "\n"})) as f:
             f.write(content)
-        subprocess.run(["git", "-C", self.root, "add", "-f", rel], check=True)
+        subprocess.run(["git", "-C", self.root, "add", "-f", "--", rel], check=True)
 
     def findings(self, checks=ck.CHECKS):
         found, _, _ = ck.run(self.root, list(checks), datetime.date.fromisoformat(TODAY))
@@ -70,11 +70,34 @@ class Repo(unittest.TestCase):
             f.write(FAKE_ANTHROPIC)
         self.assertEqual(self.findings(), [])
 
-    def test_binary_file_skipped(self):
-        self.write("img.bin", b"\x00\x01" + FAKE_ANTHROPIC.encode(), mode="wb")
-        self.assertEqual(self.findings(), [])
+    def test_new_token_patterns(self):
+        fakes = {
+            "glpat": "glpat" + "-" + "a1" * 12,
+            "npm": "npm" + "_" + "A1b2" * 9,
+            "stripe": "sk" + "_live_" + "a1B2" * 7,
+            "rk": "rk" + "_live_" + "a1B2" * 7,
+            "jwt": "ey" + "Jhbgci" + "Oiabc" + "." + "ey" + "Jzdwii" + "Oiabc" + "." + "sig" + "nature" + "12",
+        }
+        for name, fake in fakes.items():
+            self.write(name + ".txt", "value " + fake + "\n")
+        self.assertEqual(sorted(r for r, _, _ in self.findings(["secrets"])), sorted(n + ".txt" for n in fakes))
+
+    def test_binary_file_still_secret_scanned(self):
+        self.write("img.bin", b"\x00\x01\nkey " + FAKE_ANTHROPIC.encode() + b"\n", mode="wb")
+        self.assertEqual(self.findings(), [("img.bin", 2, "secret")])
+
+    def test_large_file_still_secret_scanned(self):
+        self.write("big.txt", b"x" * (3 * 1024 * 1024) + b"\nkey " + FAKE_ANTHROPIC.encode() + b"\n", mode="wb")
+        self.write("bigbin.dat", b"\x00" + b"y\n" * (1500 * 1024) + FAKE_ANTHROPIC.encode(), mode="wb")
+        self.assertEqual(sorted(self.findings()), [("big.txt", 2, "secret"), ("bigbin.dat", 1500 * 1024 + 1, "secret")])
 
     # syntax
+    def test_shell_dash_filename(self):
+        if not ck.find_bash():
+            self.skipTest("no bash here")
+        self.write("-x.sh", "#!/bin/bash\nif true; then\n")
+        self.assertEqual([(r, k) for r, _, k in self.findings(["syntax"])], [("-x.sh", "syntax")])
+
     def test_python_syntax(self):
         self.write("good.py", "def f():\n    return 1\n")
         self.write("bad.py", "def f(:\n    pass\n")

@@ -50,6 +50,10 @@ SECRET_PATTERNS = [
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b")),
     ("Slack token", re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}")),
     ("Discord bot token", re.compile(r"\b[MN][A-Za-z\d]{23,25}\.[\w-]{6}\.[\w-]{27,38}\b")),
+    ("GitLab token", re.compile(r"glpat-[A-Za-z0-9_\-]{20,}")),
+    ("npm token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
+    ("Stripe live key", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{24,}")),
+    ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     ("private key", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----")),
     ("assigned secret", re.compile(
         r"(?i)\b(?:api[_-]?key|secret|passw(?:or)?d|token|bearer)\b[\"']?\s*[:=]\s*[\"']"
@@ -107,14 +111,36 @@ def read_bytes(path):
     return None if b"\0" in data[:8192] else data
 
 
+def scan_raw_secrets(path):
+    """Secret scan for files read_bytes() skips (large or binary): chunked, decoded with errors=replace.
+    A partial line at a chunk end carries its last 4 KB into the next chunk."""
+    findings, n, carry = [], 1, b""
+    try:
+        with open(path, "rb") as f:
+            while True:
+                chunk = f.read(1024 * 1024)
+                lines = (carry + chunk).split(b"\n")
+                if chunk:
+                    carry = lines.pop()[-4096:]
+                else:
+                    carry = b""
+                for line in lines:
+                    findings += list(check_secrets("", line.decode("utf-8", errors="replace"), n))
+                    n += 1
+                if not chunk:
+                    return findings
+    except OSError:
+        return findings
+
+
 def marked_ok(line):
     return any(m in line for m in OK_MARKS)
 
 
 # ---------------------------------------------------------------- secrets
 
-def check_secrets(rel, text):
-    for n, line in enumerate(text.splitlines(), 1):
+def check_secrets(rel, text, start=1):
+    for n, line in enumerate(text.splitlines(), start):
         if OK_MARK in line:
             continue
         for name, pat in SECRET_PATTERNS:
@@ -168,7 +194,7 @@ def check_syntax(root, rel, data, bash):
             m = re.search(r"line (\d+)", str(e))
             yield getattr(e, "lineno", None) or (int(m.group(1)) if m else 1), "syntax", "TOML: %s" % str(e).split(" (at")[0]
     elif lower.endswith(SHELL_EXT) and bash:
-        p = subprocess.run([bash, "-n", rel], cwd=root, capture_output=True, text=True, encoding="utf-8",
+        p = subprocess.run([bash, "-n", "--", rel], cwd=root, capture_output=True, text=True, encoding="utf-8",
                            errors="replace")
         if p.returncode != 0:
             msg = p.stderr.strip().splitlines()[-1] if p.stderr.strip() else "bash -n failed"
@@ -296,6 +322,8 @@ def run(root, checks, today):
             continue
         data = read_bytes(os.path.join(root, rel))
         if data is None:
+            if "secrets" in checks:
+                findings += [(rel,) + f for f in scan_raw_secrets(os.path.join(root, rel))]
             continue
         checked += 1
         text = data.decode("utf-8", errors="replace")
